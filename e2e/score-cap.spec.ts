@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -23,7 +24,7 @@ const renderItem = (identifier = 'item-1') => `<?xml version="1.0" encoding="UTF
     <p>Explain the response with a clear, readable answer.</p>
     <qti-extended-text-interaction response-identifier="RESPONSE" />
     <qti-rubric-block view="scorer">
-${Array.from({ length: 12 }, (_, index) => `      <p>[10] Criterion ${index + 1}: explains an important part of the answer</p>${index < 2 ? `\n      <ul class="scoring-examples"><li>Example ${index + 1} with &amp; escaped text</li><li>A longer example that wraps at narrow viewport widths without horizontal scrolling</li></ul>` : ''}`).join('\n')}
+${Array.from({ length: 12 }, (_, index) => `      <p>[10] Criterion ${index + 1}: explains an important part of the answer</p>${index < 2 ? `\n      <ul class="scoring-examples"><li>Example ${index + 1} with &amp; escaped text</li><li>${'A longer example that wraps at narrow viewport widths without horizontal scrolling. '.repeat(4)}</li></ul>` : ''}`).join('\n')}
     </qti-rubric-block>
   </qti-item-body>
 </qti-assessment-item>`;
@@ -61,24 +62,125 @@ test('caps the whole-test total while preserving raw item scores through manual 
 
   try {
     await withWorkspaceFromPaths(page, 'E2E Score Cap', assessmentDir, resultFiles, async (workspaceId) => {
+      let putRequestCount = 0;
+      page.on('request', (request) => {
+        if (request.method() === 'PUT' && request.url().includes(`/api/workspaces/${workspaceId}/results`)) {
+          putRequestCount += 1;
+        }
+      });
+
       await page.goto(`/workspace/${workspaceId}`);
+      await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
       await expect(page.getByRole('heading', { name: 'Manual scoring with a cap' })).toBeVisible();
       await expect(page.getByText('得点: 100 / 120')).toBeVisible();
       await page.getByRole('button', { name: '受講者ごと' }).click();
       await expect(page.getByText('合計: 80 / 80')).toBeVisible();
+
+      const candidateCriterionOne = page.getByTestId('rubric-descriptive').filter({ hasText: 'Criterion 1:' });
+      const candidateCriterionTwo = page.getByTestId('rubric-descriptive').filter({ hasText: 'Criterion 2:' });
+      const candidateCriterionThree = page.getByTestId('rubric-descriptive').filter({ hasText: 'Criterion 3:' });
+      const firstDetails = candidateCriterionOne.locator('details');
+      const secondDetails = candidateCriterionTwo.locator('details');
+      const firstSummary = firstDetails.locator('summary');
+      const secondSummary = secondDetails.locator('summary');
+      await expect(firstDetails).toHaveCount(1);
+      await expect(secondDetails).toHaveCount(1);
+      await expect(firstDetails).not.toHaveAttribute('open');
+      await expect(secondDetails).not.toHaveAttribute('open');
+      await expect(firstSummary).toBeVisible();
+      await expect(firstSummary).toHaveText('▸具体例');
+      await expect(firstDetails.locator('ul')).toBeHidden();
+      await expect(candidateCriterionOne.getByText('[10] Criterion 1: explains an important part of the answer', { exact: true })).toBeVisible();
+      await expect(candidateCriterionOne.getByRole('button', { name: '〇' })).toBeVisible();
+      await expect(candidateCriterionOne.getByRole('button', { name: '×' })).toBeVisible();
+      await expect(candidateCriterionThree.locator('summary')).toHaveCount(0);
+      await expect(candidateCriterionThree.getByRole('button', { name: '〇' })).toBeVisible();
+      await expect(candidateCriterionThree.getByRole('button', { name: '×' })).toBeVisible();
+      const labelBounds = await candidateCriterionOne.getByText('[10] Criterion 1: explains an important part of the answer', { exact: true }).boundingBox();
+      const summaryBounds = await firstSummary.boundingBox();
+      expect(labelBounds).not.toBeNull();
+      expect(summaryBounds).not.toBeNull();
+      expect(Math.abs((summaryBounds?.y ?? 0) - (labelBounds?.y ?? 0))).toBeLessThan(5);
+
+      const storedResultPath = path.join(
+        process.cwd(),
+        'data',
+        'workspaces',
+        workspaceId,
+        'results',
+        path.basename(resultFiles[0])
+      );
+      const resultBeforeDisclosure = await fs.readFile(storedResultPath, 'utf8');
+      const disclosureRequestCount = putRequestCount;
+      await fs.mkdir(testInfo.outputDir, { recursive: true });
+      await page.screenshot({ path: testInfo.outputPath('rubric-disclosure-normal-closed.png'), fullPage: true });
+
+      const closedA11y = await new AxeBuilder({ page })
+        .include('details')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
+        .analyze();
+      expect(closedA11y.violations).toEqual([]);
+      await firstSummary.click();
+      await expect(firstDetails.locator('ul')).toBeVisible();
+      await expect(firstDetails.locator('li')).toHaveCount(2);
+      await expect(firstDetails).toContainText('Example 1 with & escaped text');
+      await page.screenshot({ path: testInfo.outputPath('rubric-disclosure-normal-open.png'), fullPage: true });
+
+      await secondSummary.click();
+      await expect(secondDetails.locator('ul')).toBeVisible();
+      await expect(firstDetails.locator('ul')).toBeVisible();
+      await firstSummary.click();
+      await expect(firstDetails.locator('ul')).toBeHidden();
+      await expect(secondDetails.locator('ul')).toBeVisible();
+      await secondSummary.click();
+      await expect(secondDetails.locator('ul')).toBeHidden();
+
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+      const narrowLabel = candidateCriterionOne.getByText('[10] Criterion 1: explains an important part of the answer', { exact: true });
+      expect(await firstDetails.evaluate((element) => getComputedStyle(element).display)).toBe('inline');
+      expect(await narrowLabel.evaluate((element) => element.getClientRects().length)).toBeGreaterThan(1);
+      await page.screenshot({ path: testInfo.outputPath('rubric-disclosure-390-closed.png'), fullPage: true });
+      await firstSummary.click();
+      await expect(firstDetails.locator('ul')).toBeVisible();
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+      const openA11y = await new AxeBuilder({ page })
+        .include('details')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
+        .analyze();
+      expect(openA11y.violations).toEqual([]);
+      await page.screenshot({ path: testInfo.outputPath('rubric-disclosure-390-open.png'), fullPage: true });
+      await firstSummary.click();
+      await expect(firstDetails.locator('ul')).toBeHidden();
+      expect(putRequestCount).toBe(disclosureRequestCount);
+      expect(await fs.readFile(storedResultPath, 'utf8')).toBe(resultBeforeDisclosure);
+      await page.setViewportSize({ width: 1280, height: 800 });
+
       await page.getByRole('button', { name: '設問ごと' }).click();
 
-      const exampleList = page.locator('[data-testid="rubric-descriptive"] ul').first();
-      await expect(exampleList.locator('li')).toHaveCount(2);
-      await expect(exampleList).toContainText('Example 1 with & escaped text');
       const keyboardCriterion = page.getByTestId('rubric-descriptive').filter({ hasText: 'Criterion 1:' });
       const positiveButton = keyboardCriterion.getByRole('button', { name: '〇' });
       const negativeButton = keyboardCriterion.getByRole('button', { name: '×' });
-      await positiveButton.focus();
+      const keyboardSummary = keyboardCriterion.locator('summary');
+      const itemXmlBeforeDisclosure = await fs.readFile(storedResultPath, 'utf8');
+      const itemViewRequestCount = putRequestCount;
+      await expect(keyboardCriterion.locator('details')).toHaveCount(1);
+      await expect(keyboardCriterion.locator('details')).not.toHaveAttribute('open');
+      await negativeButton.focus();
       await page.keyboard.press('Tab');
-      await expect(negativeButton).toBeFocused();
-      expect(await negativeButton.evaluate((element) => element.matches(':focus-visible'))).toBe(true);
-      await page.keyboard.press('Shift+Tab');
+      await expect(keyboardSummary).toBeFocused();
+      expect(await keyboardSummary.evaluate((element) => element.matches(':focus-visible') && Number.parseFloat(getComputedStyle(element).outlineWidth) > 0)).toBe(true);
+      await page.keyboard.press('Enter');
+      await expect(keyboardCriterion.locator('ul')).toBeVisible();
+      await page.keyboard.press('Enter');
+      await expect(keyboardCriterion.locator('ul')).toBeHidden();
+      await page.keyboard.press('Space');
+      await expect(keyboardCriterion.locator('ul')).toBeVisible();
+      await page.keyboard.press('Space');
+      await expect(keyboardCriterion.locator('ul')).toBeHidden();
+      expect(putRequestCount).toBe(itemViewRequestCount);
+      expect(await fs.readFile(storedResultPath, 'utf8')).toBe(itemXmlBeforeDisclosure);
+      await positiveButton.focus();
       await expect(positiveButton).toBeFocused();
       const keyboardSave = page.waitForResponse((response) =>
         response.request().method() === 'PUT' && response.url().includes(`/api/workspaces/${workspaceId}/results`)
@@ -87,15 +189,9 @@ test('caps the whole-test total while preserving raw item scores through manual 
       expect((await keyboardSave).status()).toBe(200);
       await page.getByRole('button', { name: '受講者ごと' }).click();
       await expect(page.getByText('合計: 80 / 80')).toBeVisible();
-      const screenshotDir = path.join(
-        process.cwd(),
-        '.next',
-        `e2e-${process.env.QTI_SCORING_SYSTEM_E2E_PORT ?? '3100'}`,
-        'verification'
-      );
-      await fs.mkdir(screenshotDir, { recursive: true });
+      await fs.mkdir(testInfo.outputDir, { recursive: true });
       const normalScreenshot = await page.screenshot({
-        path: path.join(screenshotDir, 'score-cap-normal.png'),
+        path: testInfo.outputPath('score-cap-normal.png'),
         fullPage: true,
       });
       await testInfo.attach('score-cap-normal.png', { body: normalScreenshot, contentType: 'image/png' });
@@ -103,7 +199,7 @@ test('caps the whole-test total while preserving raw item scores through manual 
       await page.setViewportSize({ width: 390, height: 844 });
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
       const narrowScreenshot = await page.screenshot({
-        path: path.join(screenshotDir, 'score-cap-narrow.png'),
+        path: testInfo.outputPath('score-cap-narrow.png'),
         fullPage: true,
       });
       await testInfo.attach('score-cap-narrow.png', { body: narrowScreenshot, contentType: 'image/png' });
@@ -175,6 +271,9 @@ test('caps the whole-test total while preserving raw item scores through manual 
       await page.getByRole('button', { name: '受講者ごと' }).click();
       await page.reload();
       await expect(page.getByText('合計: 80 / 80')).toBeVisible();
+      const reloadedCriterion = page.getByTestId('rubric-descriptive').filter({ hasText: 'Criterion 1:' });
+      await expect(reloadedCriterion.locator('details')).toHaveCount(1);
+      await expect(reloadedCriterion.locator('details')).not.toHaveAttribute('open');
     });
   } finally {
     await fs.rm(root, { recursive: true, force: true });

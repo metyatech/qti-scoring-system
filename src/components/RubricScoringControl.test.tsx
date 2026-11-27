@@ -115,7 +115,12 @@ describe('RubricScoringControl', () => {
     const onChange = vi.fn();
     act(() => {
       root.render(
-        <RubricScoringControl item={makeItem('cloze')} criterion={baseCriterion} value={true} onChange={onChange} />
+        <RubricScoringControl
+          item={makeItem('cloze')}
+          criterion={{ ...baseCriterion, examples: ['sample one', 'sample two'] }}
+          value={true}
+          onChange={onChange}
+        />
       );
     });
 
@@ -161,15 +166,17 @@ describe('RubricScoringControl', () => {
   });
 
   it.each([
-    ['descriptive', true, false, 2],
-    ['choice', true, true, 0],
-    ['cloze', true, true, 0],
-    ['cloze', false, false, 1],
-  ] as const)('renders examples with the existing %s control mode', (type, value, locked, expectedButtonCount) => {
+    ['descriptive', true, false, ['〇', '×']],
+    ['choice', true, false, []],
+    ['cloze', true, true, []],
+    ['cloze', true, false, ['〇', '×']],
+    ['cloze', false, false, ['正答に変更']],
+    ['cloze', undefined, false, ['正答に変更']],
+  ] as const)('discloses examples without changing the %s scoring controls', (type, value, locked, expectedButtons) => {
     const onChange = vi.fn();
     const criterion: QtiRubricCriterion = {
       ...baseCriterion,
-      examples: ['first <example> & text', 'second example'],
+      examples: ['first <example> & text', 'second <img src=x onerror=alert(1)>'],
     };
     act(() => {
       root.render(
@@ -185,29 +192,83 @@ describe('RubricScoringControl', () => {
       );
     });
 
-    const list = container.querySelector('ul');
-    expect(list).not.toBeNull();
-    expect(list?.parentElement?.textContent).toContain('具体例（これらに限らない）');
-    expect(Array.from(list?.querySelectorAll('li') ?? []).map((li) => li.textContent)).toEqual([
+    const disclosures = container.querySelectorAll('details');
+    expect(disclosures).toHaveLength(1);
+    const disclosure = disclosures[0];
+    expect(disclosure.open).toBe(false);
+    const summary = disclosure.querySelector('summary');
+    expect(summary?.textContent).toBe('▸具体例');
+    expect(summary?.querySelector('span[aria-hidden="true"]')?.textContent).toBe('▸');
+    expect(summary?.getAttribute('tabindex')).toBeNull();
+    expect(disclosure.textContent).toContain('具体例（これらに限らない）');
+    expect(Array.from(disclosure.querySelectorAll('li')).map((li) => li.textContent)).toEqual([
       'first <example> & text',
-      'second example',
+      'second <img src=x onerror=alert(1)>',
     ]);
-    expect(container.querySelectorAll('li')).toHaveLength(2);
-    expect(container.querySelectorAll('button')).toHaveLength(expectedButtonCount);
+    expect(disclosure.querySelector('example, img')).toBeNull();
+    const criterionText = Array.from(container.querySelectorAll('span')).find((span) =>
+      span.textContent?.includes('[1] Provides any answer')
+    );
+    expect(criterionText).toBeDefined();
+    expect(disclosure.contains(criterionText ?? null)).toBe(false);
+    expect(criterionText?.textContent).toContain('[1] Provides any answer');
+    expect(Array.from(container.querySelectorAll('button')).map((button) => button.textContent?.trim())).toEqual(expectedButtons);
     expect(container.textContent).toContain('[1] Provides any answer');
     expect(container.textContent).toContain('保存しました');
+
+    act(() => {
+      summary?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it('does not change the existing markup when a criterion has no examples', () => {
+  it.each([undefined, []])('keeps the old label and controls when examples are %s', (examples) => {
+    const onChange = vi.fn();
     act(() => {
       root.render(
-        <RubricScoringControl item={makeItem('descriptive')} criterion={baseCriterion} value={undefined} onChange={vi.fn()} />
+        <RubricScoringControl
+          item={makeItem('descriptive')}
+          criterion={{ ...baseCriterion, examples }}
+          value={undefined}
+          onChange={onChange}
+        />
       );
     });
+    expect(container.querySelector('details')).toBeNull();
     expect(container.querySelector('ul')).toBeNull();
-    expect(container.textContent).not.toContain('具体例（これらに限らない）');
-    expect(container.querySelectorAll('button')).toHaveLength(2);
+    expect(container.textContent).not.toContain('具体例');
+    expect(container.textContent).toContain('[1] Provides any answer');
+    const criterionLabel = Array.from(container.querySelectorAll('span')).find(
+      (span) => span.textContent === '[1] Provides any answer'
+    );
+    expect(criterionLabel?.outerHTML).toBe('<span class="text-xs text-gray-700">[1] Provides any answer</span>');
+    expect(Array.from(container.querySelectorAll('button')).map((button) => button.textContent?.trim())).toEqual(['〇', '×']);
+  });
+
+  it('keeps disclosure state independent between rubric criteria', () => {
+    const criterionWithExamples: QtiRubricCriterion = { ...baseCriterion, examples: ['first', 'second'] };
+    act(() => {
+      root.render(
+        <>
+          <RubricScoringControl item={makeItem('descriptive')} criterion={criterionWithExamples} value={undefined} onChange={vi.fn()} />
+          <RubricScoringControl item={makeItem('descriptive')} criterion={{ ...criterionWithExamples, index: 2 }} value={undefined} onChange={vi.fn()} />
+        </>
+      );
+    });
+
+    const disclosures = Array.from(container.querySelectorAll('details'));
+    expect(disclosures).toHaveLength(2);
+    expect(disclosures.every((disclosure) => !disclosure.open)).toBe(true);
+    act(() => {
+      disclosures[0].open = true;
+    });
+    expect(disclosures[0].open).toBe(true);
+    expect(disclosures[1].open).toBe(false);
+    act(() => {
+      disclosures[1].open = true;
+    });
+    expect(disclosures[0].open).toBe(true);
+    expect(disclosures[1].open).toBe(true);
   });
 
   it('renders undefined as "未判定" for cloze items (never as ×)', () => {

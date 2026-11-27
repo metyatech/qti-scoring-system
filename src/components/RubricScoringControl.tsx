@@ -49,7 +49,7 @@ export default function RubricScoringControl({
   saveStatusTestId,
 }: RubricScoringControlProps) {
   const hasExamples = Boolean(criterion.examples && criterion.examples.length > 0);
-  const rowClassName = `${hasExamples ? "flex flex-wrap" : "flex"} items-center gap-2`;
+  const rowClassName = `${hasExamples ? "flex flex-wrap items-start" : "flex items-center"} gap-2`;
 
   const renderSaveStatus = () => {
     if (!saveStatus) return null;
@@ -64,23 +64,35 @@ export default function RubricScoringControl({
     );
   };
 
-  const renderCriterionLabel = () => (
-    <span className="text-xs text-gray-700">
-      [{criterion.points}] {criterion.text}
-    </span>
-  );
+  const renderCriterionLabel = (): React.JSX.Element => {
+    const label = (
+      <span className="text-xs text-gray-700">
+        [{criterion.points}] {criterion.text}
+      </span>
+    );
 
-  const renderExamples = () =>
-    criterion.examples && criterion.examples.length > 0 ? (
-      <div className="min-w-0 basis-full pl-1 text-xs text-gray-600">
-        <span>具体例（これらに限らない）</span>
-        <ul className="list-disc pl-5 whitespace-normal break-words">
-          {criterion.examples.map((example, index) => (
-            <li key={`${index}-${example}`} className="break-words">{example}</li>
-          ))}
-        </ul>
+    if (!hasExamples) return label;
+
+    return (
+      <div className="min-w-0 flex-1">
+        {label}{" "}
+        <details className="group inline">
+          <summary className="inline-block cursor-pointer rounded-sm text-xs font-normal text-gray-700 underline decoration-gray-400 underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">
+            <span aria-hidden="true" className="mr-1 inline-block group-open:rotate-90">▸</span>
+            具体例
+          </summary>
+          <div className="min-w-0 whitespace-normal break-words pl-4 pt-1 text-xs text-gray-600">
+            <span>具体例（これらに限らない）</span>
+            <ul className="list-disc whitespace-normal break-words pl-5">
+              {criterion.examples?.map((example, index) => (
+                <li key={`${index}-${example}`} className="break-words">{example}</li>
+              ))}
+            </ul>
+          </div>
+        </details>
       </div>
-    ) : null;
+    );
+  };
 
   if (item.type === "choice") {
     const met = value === true;
@@ -99,7 +111,6 @@ export default function RubricScoringControl({
         <span className="text-xs text-gray-500">編集不可</span>
         {renderCriterionLabel()}
         {renderSaveStatus()}
-        {renderExamples()}
       </div>
     );
   }
@@ -114,7 +125,6 @@ export default function RubricScoringControl({
           <span className="text-xs text-gray-500">正答から誤答には変更できません</span>
           {renderCriterionLabel()}
           {renderSaveStatus()}
-          {renderExamples()}
         </div>
       );
     }
@@ -137,7 +147,6 @@ export default function RubricScoringControl({
           </button>
           {renderCriterionLabel()}
           {renderSaveStatus()}
-          {renderExamples()}
         </div>
       );
     }
@@ -169,7 +178,6 @@ export default function RubricScoringControl({
         </button>
         {renderCriterionLabel()}
         {renderSaveStatus()}
-        {renderExamples()}
       </div>
     );
   }
@@ -201,7 +209,6 @@ export default function RubricScoringControl({
       </button>
       {renderCriterionLabel()}
       {renderSaveStatus()}
-      {renderExamples()}
     </div>
   );
 }

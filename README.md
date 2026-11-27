@@ -77,6 +77,10 @@ The rubric control branches on the question type derived from the item XML:
 - Everything else (descriptive items) keeps the original 〇 / × toggle.
 
 The same control is shared between the candidate-mode and item-mode views.
+When a criterion has examples, a closed `具体例` disclosure appears inline after
+its `[points] criterion` label. Opening it shows the examples as an indented
+list; each criterion opens independently, and the disclosure starts closed on
+each mount. Criteria without examples keep the plain label.
 
 ## Results PUT endpoint
 
