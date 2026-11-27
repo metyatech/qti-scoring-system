@@ -60,6 +60,28 @@ describe('buildResultUpdateResponse', () => {
     expect(response.testScore).toBe(2);
   });
 
+  it('caps the exact all-item fallback total while retaining raw item scores', () => {
+    const updatedXml = wrapResult(
+      `
+  <itemResult identifier="item-1" sequenceIndex="1" datestamp="2026-01-01T10:10:00+09:00" sessionStatus="final">
+    <outcomeVariable identifier="SCORE" baseType="float"><value>50</value></outcomeVariable>
+  </itemResult>
+  <itemResult identifier="item-2" sequenceIndex="2" datestamp="2026-01-01T10:10:00+09:00" sessionStatus="final">
+    <outcomeVariable identifier="SCORE" baseType="float"><value>70</value></outcomeVariable>
+  </itemResult>`,
+      null
+    );
+    const response = buildResultUpdateResponse({
+      updatedXml,
+      fileName: 'assessmentResult-1.xml',
+      requestedIdentifiers: ['item-1'],
+      assessmentTestRefs: refs('item-1', 'item-2'),
+      scoreCap: 80,
+    });
+    expect(response.testScore).toBe(80);
+    expect(response.items[0].score).toBe(50);
+  });
+
   it('reports the SAVED rubric and score for a choice item, not the requested (rejected) values', () => {
     // Simulates a choice item that apply-to-qti-results refused to downgrade
     // because it is auto-scored: the server kept RUBRIC_1_MET=true and

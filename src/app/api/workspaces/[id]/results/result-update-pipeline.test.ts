@@ -35,7 +35,7 @@ const buildHappyDependencies = (response: ResultUpdateResponse) => {
   });
   const readAssessmentTestXml = vi.fn(async () => {
     calls.push(STEP_NAMES.readAssessment);
-    return '<assessment-test/>';
+    return '<qti-assessment-test/>';
   });
   const parseAssessmentTestXml = vi.fn(() => {
     calls.push(STEP_NAMES.parseAssessment);
@@ -112,6 +112,35 @@ describe('executeResultUpdate pipeline', () => {
     expect(built.buildResultUpdateResponse).toHaveBeenCalledWith(
       expect.objectContaining({ updatedXml: '<updated/>' })
     );
+  });
+
+  it('passes a valid cap parsed from the same assessment XML into response validation', async () => {
+    const built = buildHappyDependencies({ success: true, items: [], testScore: 80 });
+    const assessmentXml = `<qti-assessment-test xmlns="http://www.imsglobal.org/xsd/imsqti_v3p0">
+      <qti-outcome-declaration identifier="SCORE_CAP" cardinality="single" base-type="float">
+        <qti-default-value><qti-value>80</qti-value></qti-default-value>
+      </qti-outcome-declaration>
+    </qti-assessment-test>`;
+    built.readAssessmentTestXml.mockResolvedValue(assessmentXml);
+
+    await executeResultUpdate(buildInput(), built.dependencies);
+
+    expect(built.buildResultUpdateResponse).toHaveBeenCalledWith(
+      expect.objectContaining({ scoreCap: 80 })
+    );
+  });
+
+  it('rejects an invalid cap before persisting the staged output', async () => {
+    const built = buildHappyDependencies({ success: true, items: [], testScore: 80 });
+    built.readAssessmentTestXml.mockResolvedValue(`<qti-assessment-test xmlns="http://www.imsglobal.org/xsd/imsqti_v3p0">
+      <qti-outcome-declaration identifier="SCORE_CAP" cardinality="single" base-type="float">
+        <qti-default-value><qti-value>0</qti-value></qti-default-value>
+      </qti-outcome-declaration>
+    </qti-assessment-test>`);
+
+    await expect(executeResultUpdate(buildInput(), built.dependencies)).rejects.toThrow(/SCORE_CAP/);
+    expect(built.buildResultUpdateResponse).not.toHaveBeenCalled();
+    expect(built.updateResultXml).not.toHaveBeenCalled();
   });
 
   it('validate-response failure: stops before persist and rejects with the validator error', async () => {

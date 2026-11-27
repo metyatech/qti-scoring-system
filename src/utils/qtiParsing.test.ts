@@ -115,6 +115,28 @@ describe('assessmentTest mapping helpers', () => {
 });
 
 describe('parseQtiItemXml', () => {
+  it('parses distinct scoring examples from the renderer without adding rubric points', () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<qti-assessment-item xmlns="http://www.imsglobal.org/xsd/imsqti_v3p0" identifier="examples-item" title="Examples" adaptive="false" time-dependent="false">
+  <qti-item-body>
+    <p>Explain the result.</p>
+    <qti-extended-text-interaction response-identifier="RESPONSE" />
+    <qti-rubric-block view="scorer">
+      <p>[2] Explains the key idea</p>
+      <ul class="scoring-examples"><li>First &amp; clear example</li><li>Second &lt;distinct&gt; example</li></ul>
+      <p>[3] Supports the explanation</p>
+      <ul class="scoring-examples"><li>Evidence from the prompt</li></ul>
+    </qti-rubric-block>
+  </qti-item-body>
+</qti-assessment-item>`;
+    const item = parseQtiItemXml(xml);
+    expect(item.rubric).toEqual([
+      { index: 1, points: 2, text: 'Explains the key idea', examples: ['First & clear example', 'Second <distinct> example'] },
+      { index: 2, points: 3, text: 'Supports the explanation', examples: ['Evidence from the prompt'] },
+    ]);
+    expect(item.rubric.reduce((total, criterion) => total + criterion.points, 0)).toBe(5);
+  });
+
   it('parses choice item with rubric', () => {
     const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <qti-assessment-item xmlns="http://www.imsglobal.org/xsd/imsqti_v3p0" identifier="item-1" title="Prime Number" adaptive="false" time-dependent="false">

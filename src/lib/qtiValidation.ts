@@ -1,6 +1,7 @@
 import path from 'path';
 import {
   extractItemIdentifier as extractItemIdentifierCore,
+  parseAssessmentScoreCap,
   parseAssessmentItemRefsFromXml,
   parseResultItemRefsFromXml,
   type AssessmentItemRef,
@@ -149,6 +150,11 @@ export const validateAssessmentConsistency = (params: {
   resultFiles: Array<{ name: string; xml: string }>;
 }): { isValid: boolean; errors: string[]; itemRefs?: AssessmentItemRefResolved[] } => {
   const errors: string[] = [];
+  try {
+    parseAssessmentScoreCap(params.assessmentTestXml);
+  } catch (error) {
+    errors.push(error instanceof Error ? error.message : 'assessmentTest の SCORE_CAP が不正です');
+  }
   const parsed = extractAssessmentItemRefs(params.assessmentTestXml);
   errors.push(...parsed.errors);
   const duplicateIdentifiers = detectDuplicateIdentifiers(parsed.itemRefs);

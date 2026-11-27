@@ -48,6 +48,9 @@ export default function RubricScoringControl({
   saveStatus,
   saveStatusTestId,
 }: RubricScoringControlProps) {
+  const hasExamples = Boolean(criterion.examples && criterion.examples.length > 0);
+  const rowClassName = `${hasExamples ? "flex flex-wrap" : "flex"} items-center gap-2`;
+
   const renderSaveStatus = () => {
     if (!saveStatus) return null;
     return (
@@ -67,10 +70,22 @@ export default function RubricScoringControl({
     </span>
   );
 
+  const renderExamples = () =>
+    criterion.examples && criterion.examples.length > 0 ? (
+      <div className="min-w-0 basis-full pl-1 text-xs text-gray-600">
+        <span>具体例（これらに限らない）</span>
+        <ul className="list-disc pl-5 whitespace-normal break-words">
+          {criterion.examples.map((example, index) => (
+            <li key={`${index}-${example}`} className="break-words">{example}</li>
+          ))}
+        </ul>
+      </div>
+    ) : null;
+
   if (item.type === "choice") {
     const met = value === true;
     return (
-      <div className="flex items-center gap-2" data-testid="rubric-choice-readonly">
+      <div className={rowClassName} data-testid="rubric-choice-readonly">
         <span
           className={`px-2 py-1 rounded text-xs border ${
             met
@@ -84,6 +99,7 @@ export default function RubricScoringControl({
         <span className="text-xs text-gray-500">編集不可</span>
         {renderCriterionLabel()}
         {renderSaveStatus()}
+        {renderExamples()}
       </div>
     );
   }
@@ -91,19 +107,20 @@ export default function RubricScoringControl({
   if (item.type === "cloze") {
     if (value === true && autoGradingProtected) {
       return (
-        <div className="flex items-center gap-2" data-testid="rubric-cloze-locked">
+        <div className={rowClassName} data-testid="rubric-cloze-locked">
           <span className="px-2 py-1 rounded text-xs border bg-green-600 text-white border-green-600">
             現在: ○
           </span>
           <span className="text-xs text-gray-500">正答から誤答には変更できません</span>
           {renderCriterionLabel()}
           {renderSaveStatus()}
+          {renderExamples()}
         </div>
       );
     }
     if (value === true) {
       return (
-        <div className="flex items-center gap-2" data-testid="rubric-cloze-correctable">
+        <div className={rowClassName} data-testid="rubric-cloze-correctable">
           <button
             type="button"
             onClick={() => onChange(true)}
@@ -120,6 +137,7 @@ export default function RubricScoringControl({
           </button>
           {renderCriterionLabel()}
           {renderSaveStatus()}
+          {renderExamples()}
         </div>
       );
     }
@@ -130,7 +148,7 @@ export default function RubricScoringControl({
     const isUndetermined = value === undefined;
     return (
       <div
-        className="flex items-center gap-2"
+        className={rowClassName}
         data-testid={isUndetermined ? "rubric-cloze-undetermined" : "rubric-cloze-upgradeable"}
       >
         <span
@@ -151,13 +169,14 @@ export default function RubricScoringControl({
         </button>
         {renderCriterionLabel()}
         {renderSaveStatus()}
+        {renderExamples()}
       </div>
     );
   }
 
   // descriptive (and any future default) — keep the historical 〇 / × toggle.
   return (
-    <div className="flex items-center gap-2" data-testid="rubric-descriptive">
+    <div className={rowClassName} data-testid="rubric-descriptive">
       <button
         type="button"
         onClick={() => onChange(true)}
@@ -182,6 +201,7 @@ export default function RubricScoringControl({
       </button>
       {renderCriterionLabel()}
       {renderSaveStatus()}
+      {renderExamples()}
     </div>
   );
 }

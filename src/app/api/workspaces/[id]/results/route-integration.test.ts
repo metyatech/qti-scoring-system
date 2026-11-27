@@ -69,6 +69,11 @@ const updatedXml = wrapResult(
   </itemResult>`,
   '3'
 );
+const uncappedFallbackXml = wrapResult(
+  `${itemResult({ identifier: 'item-1', sequenceIndex: 1, score: 50 })}
+${itemResult({ identifier: 'item-2', sequenceIndex: 2, score: 70 })}`,
+  null
+);
 
 let tempDirs: string[] = [];
 
@@ -88,11 +93,13 @@ const validateThenSave = async ({
   xml,
   requestedIdentifiers,
   testXml,
+  scoreCap,
 }: {
   workspaceDir: string;
   xml: string;
   requestedIdentifiers: string[];
   testXml: string;
+  scoreCap?: number;
 }) => {
   const assessmentTestRefs = parseAssessmentTestXml(testXml);
   const responseBody = buildResultUpdateResponse({
@@ -100,6 +107,7 @@ const validateThenSave = async ({
     fileName: resultFile,
     requestedIdentifiers,
     assessmentTestRefs,
+    ...(scoreCap === undefined ? {} : { scoreCap }),
   });
   await updateResultXml(workspaceDir, resultFile, xml);
   return responseBody;
@@ -126,6 +134,25 @@ describe('results update real-file persistence (validate-before-write)', () => {
     const savedXml = await readSavedXml(workspaceDir);
     expect(savedXml).toBe(updatedXml);
     expect(parseQtiResultsXml(savedXml, resultFile).itemResults['item-1'].score).toBe(1);
+  });
+
+  it('caps the full multi-item fallback when only one item was requested', async () => {
+    const workspaceDir = await makeWorkspace();
+    const response = await validateThenSave({
+      workspaceDir,
+      xml: uncappedFallbackXml,
+      requestedIdentifiers: ['item-1'],
+      testXml: assessmentTestXml('item-1', 'item-2'),
+      scoreCap: 80,
+    });
+
+    expect(response.testScore).toBe(80);
+    expect(response.items).toEqual([
+      expect.objectContaining({ identifier: 'item-1', score: 50 }),
+    ]);
+    const saved = parseQtiResultsXml(await readSavedXml(workspaceDir), resultFile);
+    expect(saved.itemResults['item-1'].score).toBe(50);
+    expect(saved.itemResults['item-2'].score).toBe(70);
   });
 
   it('does not write when the requested identifier is absent from the assessment-test', async () => {

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { QtiWorkspace } from "@/types/qti";
+import { parseAssessmentScoreCap } from "qti-xml-core";
 import { rewriteHtmlImageSources } from "@/utils/assetUrl";
 import { applyResponsesToPromptHtml } from "@/utils/qtiBlankResponses";
 import ExplanationPanel from "@/components/ExplanationPanel";
@@ -16,6 +17,7 @@ import {
   QtiItemResult,
   QtiResult,
   parseAssessmentTestXml,
+  extractTestResultScore,
   parseQtiItemXml,
   parseQtiResultsXml,
   remapResultToAssessmentItems,
@@ -24,6 +26,7 @@ import {
 import { formatResponse } from "@/utils/formatResponse";
 import { getEffectiveRubricOutcomes, getItemMaxScore, getItemScore } from "@/utils/scoring";
 import { computeOptimisticItemResultScore } from "@/utils/optimisticScore";
+import { resolveCappedTestScore } from "@/utils/cappedScore";
 import { buildCriteriaUpdate, updateItemComment } from "@/utils/resultUpdates";
 import { makeCommentKey, makeCriterionKey } from "@/utils/workspaceKeys";
 import {
@@ -51,6 +54,7 @@ export default function WorkspacePage() {
   const [workspace, setWorkspace] = useState<QtiWorkspace | null>(null);
   const [items, setItems] = useState<QtiItem[]>([]);
   const [results, setResults] = useState<QtiResult[]>([]);
+  const [scoreCap, setScoreCap] = useState<number | undefined>(undefined);
   const [autoGradingProtectedCriteria, setAutoGradingProtectedCriteria] =
     useState<AutoGradingProtectedCriteria>({});
   const pageRef = useRef<HTMLDivElement | null>(null);
@@ -96,6 +100,8 @@ export default function WorkspacePage() {
         const assessmentTestXml = await fetchFileText(ws.id, "assessment", ws.assessmentTestFile);
         if (cancelled) return;
         const itemRefs = parseAssessmentTestXml(assessmentTestXml);
+        const loadedScoreCap = parseAssessmentScoreCap(assessmentTestXml);
+        setScoreCap(loadedScoreCap);
         if (ws.itemFiles.length !== itemRefs.length) {
           throw new Error("assessmentTest と設問ファイル数が一致しません");
         }
@@ -130,7 +136,10 @@ export default function WorkspacePage() {
           ws.resultFiles.map((name) => fetchFileText(ws.id, "results", name))
         );
         if (cancelled) return;
-        const parsedResults = resultTexts.map((xml, index) => parseQtiResultsXml(xml, ws.resultFiles[index]));
+        const parsedResults = resultTexts.map((xml, index) => ({
+          ...parseQtiResultsXml(xml, ws.resultFiles[index]),
+          ...(loadedScoreCap === undefined ? {} : { testScore: extractTestResultScore(xml) }),
+        }));
 
         const mappedResults = parsedResults.map((result) => {
           const remapped = remapResultToAssessmentItems(result, itemRefs);
@@ -242,15 +251,17 @@ export default function WorkspacePage() {
   ]);
 
   const totalMaxScore = useMemo(() => items.reduce((sum, item) => sum + getItemMaxScore(item), 0), [items]);
+  const displayedMaxScore = scoreCap ?? totalMaxScore;
 
   const currentScore = useMemo(() => {
-    if (!currentResult) return 0;
+    if (!currentResult) return scoreCap === undefined ? 0 : null;
+    if (scoreCap !== undefined) return resolveCappedTestScore(currentResult, scoreCap);
     return items.reduce((sum, item) => {
       const itemResult = currentResult.itemResults[item.identifier];
       const score = getItemScore(item, itemResult);
       return sum + (score ?? 0);
     }, 0);
-  }, [currentResult, items]);
+  }, [currentResult, items, scoreCap]);
 
   const showLoop = (message: string) => {
     setLoopMessage(message);
@@ -379,6 +390,7 @@ export default function WorkspacePage() {
             score: number | null;
             comment: string | null;
           }>;
+          testScore?: number | null;
         }
       | null;
     return body;
@@ -441,7 +453,8 @@ export default function WorkspacePage() {
       rubricOutcomes: Record<number, boolean>;
       score: number | null;
       comment: string | null;
-    }>
+    }>,
+    testScore?: number | null
   ) => {
     setResults((prev) =>
       prev.map((res) => {
@@ -460,7 +473,11 @@ export default function WorkspacePage() {
             comment: updated.comment ?? undefined,
           };
         }
-        return { ...res, itemResults: nextItemResults };
+        return {
+          ...res,
+          itemResults: nextItemResults,
+          ...(scoreCap === undefined ? {} : { testScore }),
+        };
       })
     );
   };
@@ -471,7 +488,7 @@ export default function WorkspacePage() {
     criterionIndex: number,
     value: boolean
   ) => {
-    const prevResults = results;
+    const previousResult = results.find((result) => result.fileName === resultFile);
     setSaving(true);
     setError(null);
     const saveKey = makeCriterionKey(resultFile, itemId, criterionIndex);
@@ -490,24 +507,36 @@ export default function WorkspacePage() {
         const score = item
           ? computeOptimisticItemResultScore(item, itemResult, nextRubricOutcomes) ?? undefined
           : itemResult.score;
-        return {
+        const nextResult = {
           ...res,
           itemResults: {
             ...res.itemResults,
             [itemId]: { ...itemResult, rubricOutcomes: nextRubricOutcomes, score },
           },
         };
+        return scoreCap === undefined
+          ? nextResult
+          : {
+              ...nextResult,
+              testScore:
+                resolveCappedTestScore({ ...nextResult, testScore: undefined }, scoreCap) ??
+                resolveCappedTestScore(res, scoreCap),
+            };
       })
     );
 
     try {
       const response = await updateCriteria(resultFile, itemId, criterionIndex, value);
       if (response?.items && response.items.length > 0) {
-        reconcileResultsFromServer(resultFile, response.items);
+        reconcileResultsFromServer(resultFile, response.items, response.testScore);
       }
       finishCriterionSaveFeedback(saveKey, "saved");
     } catch (err) {
-      setResults(prevResults);
+      if (previousResult) {
+        setResults((current) =>
+          current.map((result) => result.fileName === resultFile ? previousResult : result)
+        );
+      }
       setError(err instanceof Error ? err.message : "採点結果の更新に失敗しました");
       finishCriterionSaveFeedback(saveKey, "idle");
     } finally {
@@ -625,10 +654,10 @@ export default function WorkspacePage() {
                   <div className="text-sm text-gray-500">
                     {currentResultIndex + 1} / {results.length}
                   </div>
-                  {totalMaxScore > 0 ? (
+                  {displayedMaxScore > 0 ? (
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-medium text-gray-700">
-                        合計: <span className="text-blue-600">{currentScore}</span> / {totalMaxScore}
+                        合計: <span className="text-blue-600">{currentScore ?? "未判定"}</span> / {displayedMaxScore}
                       </span>
                     </div>
                   ) : (

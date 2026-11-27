@@ -1,4 +1,4 @@
-import type { AssessmentItemRef } from 'qti-xml-core';
+import { parseAssessmentScoreCap, type AssessmentItemRef } from 'qti-xml-core';
 import type {
   BuildResultUpdateResponseInput,
   ResultUpdateResponse,
@@ -64,12 +64,14 @@ export const executeResultUpdate = async (
 
   const assessmentTestXml = await dependencies.readAssessmentTestXml(input.assessmentTestPath);
   const assessmentTestRefs = dependencies.parseAssessmentTestXml(assessmentTestXml);
+  const scoreCap = parseAssessmentScoreCap(assessmentTestXml);
 
   const responseBody = dependencies.buildResultUpdateResponse({
     updatedXml,
     fileName: input.fileName,
     requestedIdentifiers: input.requestedIdentifiers,
     assessmentTestRefs,
+    ...(scoreCap === undefined ? {} : { scoreCap }),
   });
 
   await dependencies.updateResultXml(dependencies.workspaceDir, input.fileName, updatedXml);

@@ -18,6 +18,9 @@ const tsPaths: Record<string, readonly string[]> = tsconfig.compilerOptions?.pat
 const tsBaseUrl: string = tsconfig.compilerOptions?.baseUrl ?? "./";
 
 const nextConfig: NextConfig = {
+  ...(process.env.NODE_ENV === "development" && process.env.QTI_SCORING_SYSTEM_E2E_PORT
+    ? { distDir: `.next/e2e-${process.env.QTI_SCORING_SYSTEM_E2E_PORT}` }
+    : {}),
   transpilePackages: ["qti-scoring-system"],
   // Next.js 16 enables Turbopack by default. An empty `turbopack` config
   // suppresses the "this build is using Turbopack with a webpack config"

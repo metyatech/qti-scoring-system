@@ -9,6 +9,7 @@ export interface QtiRubricCriterion {
   index: number;
   points: number;
   text: string;
+  examples?: string[];
 }
 
 export interface QtiItem {
@@ -37,6 +38,7 @@ export interface QtiResult {
   sourcedId: string;
   candidateName: string;
   itemResults: Record<string, QtiItemResult>;
+  testScore?: number | null;
 }
 
 import { XMLParser } from 'fast-xml-parser';

@@ -6,6 +6,12 @@ const webServerEnv: Record<string, string> = Object.fromEntries(
   )
 );
 
+const webServerPort = Number(process.env.QTI_SCORING_SYSTEM_E2E_PORT ?? '3100');
+if (!Number.isInteger(webServerPort) || webServerPort < 1 || webServerPort > 65535) {
+  throw new Error('QTI_SCORING_SYSTEM_E2E_PORT must be an integer from 1 to 65535');
+}
+const baseURL = `http://127.0.0.1:${webServerPort}`;
+
 webServerEnv.QTI_SCORING_SYSTEM_REPO_ROOT = '';
 webServerEnv.QTI_SCORING_SYSTEM_WORKSPACE_INDEX = '';
 
@@ -21,14 +27,14 @@ export default defineConfig({
   // (and can still override with --workers if needed).
   workers: process.env.CI ? undefined : 2,
   use: {
-    baseURL: 'http://127.0.0.1:3100',
+    baseURL,
     trace: 'retain-on-failure',
   },
   webServer: {
-    command: 'npm run dev -- --hostname 127.0.0.1 --port 3100',
-    url: 'http://127.0.0.1:3100',
+    command: `npm run dev -- --hostname 127.0.0.1 --port ${webServerPort}`,
+    url: baseURL,
     env: webServerEnv,
-    reuseExistingServer: false,
+    reuseExistingServer: process.env.QTI_SCORING_SYSTEM_E2E_REUSE_SERVER === 'true',
     timeout: 120_000,
   },
 });

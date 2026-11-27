@@ -6,6 +6,7 @@ import {
   type QtiResult,
 } from "@/utils/qtiParsing";
 import type { AssessmentItemRef } from "qti-xml-core";
+import { parseExactDecimal, sumAndCapScores } from "qti-xml-core";
 
 export interface ResultUpdateItem {
   identifier: string;
@@ -56,6 +57,7 @@ export interface BuildResultUpdateResponseInput {
    *      not persisted).
    */
   assessmentTestRefs: AssessmentItemRef[];
+  scoreCap?: number;
 }
 
 /**
@@ -90,6 +92,7 @@ export const buildResultUpdateResponse = ({
   fileName,
   requestedIdentifiers,
   assessmentTestRefs,
+  scoreCap,
 }: BuildResultUpdateResponseInput): ResultUpdateResponse => {
   const result = parseQtiResultsXml(updatedXml, fileName);
   const { mappedItemResults, missingResultIdentifiers, duplicateItemIdentifiers } =
@@ -138,7 +141,7 @@ export const buildResultUpdateResponse = ({
   return {
     success: true,
     items,
-    testScore: computeTestScore(updatedXml, result),
+    testScore: computeTestScore(updatedXml, result, scoreCap),
   };
 };
 
@@ -148,7 +151,7 @@ export const buildResultUpdateResponse = ({
  * absent, sums the SCORE of every itemResult in the document (not just the
  * requested ones).
  */
-const computeTestScore = (updatedXml: string, result: QtiResult): number | null => {
+const computeTestScore = (updatedXml: string, result: QtiResult, scoreCap?: number): number | null => {
   const testResultScore = extractTestResultScore(updatedXml);
   if (testResultScore !== null) {
     return testResultScore;
@@ -156,5 +159,11 @@ const computeTestScore = (updatedXml: string, result: QtiResult): number | null 
   const itemScores = Object.values(result.itemResults)
     .map((itemResult) => itemResult.score)
     .filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
+  if (scoreCap !== undefined) {
+    const exactScores = itemScores
+      .map((score) => parseExactDecimal(String(score)))
+      .filter((score): score is NonNullable<typeof score> => score !== null);
+    return exactScores.length > 0 ? Number(sumAndCapScores(exactScores, scoreCap)) : null;
+  }
   return itemScores.length > 0 ? itemScores.reduce((sum, value) => sum + value, 0) : null;
 };

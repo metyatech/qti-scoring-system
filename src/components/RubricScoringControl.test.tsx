@@ -160,6 +160,56 @@ describe('RubricScoringControl', () => {
     expect(onChange).toHaveBeenCalledWith(false);
   });
 
+  it.each([
+    ['descriptive', true, false, 2],
+    ['choice', true, true, 0],
+    ['cloze', true, true, 0],
+    ['cloze', false, false, 1],
+  ] as const)('renders examples with the existing %s control mode', (type, value, locked, expectedButtonCount) => {
+    const onChange = vi.fn();
+    const criterion: QtiRubricCriterion = {
+      ...baseCriterion,
+      examples: ['first <example> & text', 'second example'],
+    };
+    act(() => {
+      root.render(
+        <RubricScoringControl
+          item={makeItem(type)}
+          criterion={criterion}
+          value={value}
+          autoGradingProtected={locked}
+          onChange={onChange}
+          saveStatus="saved"
+          saveStatusTestId="example-save-status"
+        />
+      );
+    });
+
+    const list = container.querySelector('ul');
+    expect(list).not.toBeNull();
+    expect(list?.parentElement?.textContent).toContain('具体例（これらに限らない）');
+    expect(Array.from(list?.querySelectorAll('li') ?? []).map((li) => li.textContent)).toEqual([
+      'first <example> & text',
+      'second example',
+    ]);
+    expect(container.querySelectorAll('li')).toHaveLength(2);
+    expect(container.querySelectorAll('button')).toHaveLength(expectedButtonCount);
+    expect(container.textContent).toContain('[1] Provides any answer');
+    expect(container.textContent).toContain('保存しました');
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('does not change the existing markup when a criterion has no examples', () => {
+    act(() => {
+      root.render(
+        <RubricScoringControl item={makeItem('descriptive')} criterion={baseCriterion} value={undefined} onChange={vi.fn()} />
+      );
+    });
+    expect(container.querySelector('ul')).toBeNull();
+    expect(container.textContent).not.toContain('具体例（これらに限らない）');
+    expect(container.querySelectorAll('button')).toHaveLength(2);
+  });
+
   it('renders undefined as "未判定" for cloze items (never as ×)', () => {
     // Fix #3: an undefined outcome on a cloze rubric is a SCORE-only "undetermined"
     // state, not a wrong answer. The control must show "現在: 未判定" (neutral

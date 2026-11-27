@@ -39,6 +39,27 @@ describe('extractItemIdentifier', () => {
 });
 
 describe('validateAssessmentConsistency', () => {
+  it('rejects an invalid SCORE_CAP marker during workspace import validation', () => {
+    const assessmentTestPath = 'assessment-test.qti.xml';
+    const assessmentTestXml = makeAssessmentTestXml([
+      { identifier: 'item-1', href: 'item-1.qti.xml' },
+    ]).replace(
+      '</qti-assessment-test>',
+      '<qti-outcome-declaration identifier="SCORE_CAP" cardinality="single" base-type="float"><qti-default-value><qti-value>0</qti-value></qti-default-value></qti-outcome-declaration></qti-assessment-test>'
+    );
+    const validation = validateAssessmentConsistency({
+      assessmentTestPath,
+      assessmentTestXml,
+      assessmentFiles: new Map([
+        [assessmentTestPath, assessmentTestXml],
+        ['item-1.qti.xml', makeItemXml('item-1')],
+      ]),
+      resultFiles: [{ name: 'assessmentResult-1.xml', xml: makeResultsXml([{ identifier: 'Q1', sequenceIndex: 1 }]) }],
+    });
+    expect(validation.isValid).toBe(false);
+    expect(validation.errors.join(' ')).toContain('SCORE_CAP');
+  });
+
   it('passes valid assessmentTest, items, and results', () => {
     const assessmentTestPath = 'qti/assessment-test.qti.xml';
     const assessmentTestXml = makeAssessmentTestXml([
